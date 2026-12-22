@@ -18,7 +18,10 @@
  */
 package org.apache.maven.wagon;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -48,11 +51,13 @@ import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.anyInt;
 import static org.mockito.Mockito.anyString;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 /**
  * @author <a href="michal.maczka@dimatics.com">Michal Maczka</a>
@@ -319,6 +324,59 @@ class AbstractWagonTest {
         verify(transferListener, atLeastOnce()).debug(anyString());
         verify(transferListener, atLeastOnce()).transferProgress(any(TransferEvent.class), any(byte[].class), anyInt());
         verify(transferListener).transferCompleted(any(TransferEvent.class));
+    }
+
+    @Test
+    void closeFailureFailsTheDownload() throws Exception {
+        InputStream input = mock(InputStream.class);
+        when(input.read(any(byte[].class), anyInt(), anyInt())).thenReturn(-1);
+        IOException failure = new IOException("close failed");
+        doThrow(failure).when(input).close();
+        WagonMock provider = new WagonMock() {
+            @Override
+            public void fillInputData(InputData data) {
+                data.setInputStream(input);
+            }
+        };
+        provider.connect(new Repository("fake", "http://fake"));
+        provider.addTransferListener(transferListener);
+
+        TransferFailedException error = assertThrows(
+                TransferFailedException.class, () -> provider.getToStream(artifact, new ByteArrayOutputStream()));
+
+        assertEquals(failure, error.getCause());
+        verify(input).close();
+        verify(transferListener).transferError(any(TransferEvent.class));
+        verify(transferListener, never()).transferCompleted(any(TransferEvent.class));
+    }
+
+    @Test
+    void readFailureRemainsPrimaryWhenCloseAlsoFails() throws Exception {
+        wagon.connect(new Repository("fake", "http://fake"));
+        InputStream input = mock(InputStream.class);
+        IOException read = new IOException("read failed");
+        IOException close = new IOException("close failed");
+        when(input.read(any(byte[].class), anyInt(), anyInt())).thenThrow(read);
+        doThrow(close).when(input).close();
+
+        TransferFailedException error = assertThrows(
+                TransferFailedException.class,
+                () -> wagon.getTransfer(new Resource(artifact), new ByteArrayOutputStream(), input));
+
+        assertEquals(read, error.getCause());
+        assertEquals(1, read.getSuppressed().length);
+        assertEquals(close, read.getSuppressed()[0]);
+        verify(input).close();
+    }
+
+    @Test
+    void leavesCallerOwnedInputOpen() throws Exception {
+        InputStream input = mock(InputStream.class);
+        when(input.read(any(byte[].class), anyInt(), anyInt())).thenReturn(-1);
+
+        wagon.getTransfer(new Resource(artifact), new ByteArrayOutputStream(), input, false, Long.MAX_VALUE);
+
+        verify(input, never()).close();
     }
 
     @Test
