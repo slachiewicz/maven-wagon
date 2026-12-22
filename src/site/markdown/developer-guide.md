@@ -494,3 +494,15 @@ compiles, so you do not need to format by hand. Follow the rest of the
 [Maven code style](https://maven.apache.org/developers/conventions/code.html):
 spaces only for indentation, and no drive-by reformatting of code you did not
 otherwise touch. See `README.md` for the contribution process.
+
+## Measuring test coverage
+
+Run `mvn -Pcoverage -Dssh-tests -Dssh-embedded=true clean verify` with Subversion
+installed. The embedded SSH selection matches CI and does not require a local sshd.
+Use `-T 2` to build independent modules concurrently. Leave test methods serial.
+
+Open `wagon-coverage/target/site/jacoco-aggregate/index.html` for combined coverage
+of the API and providers. The sibling `jacoco.xml` contains the same counters.
+Individual `target/site/jacoco` reports only include tests run in that module.
+Use the aggregate for shared code exercised by downstream providers. The test
+fixtures and TCK are excluded from the aggregate denominator.

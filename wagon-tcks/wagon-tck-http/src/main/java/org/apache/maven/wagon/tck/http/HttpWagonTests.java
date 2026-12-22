@@ -174,8 +174,7 @@ public abstract class HttpWagonTests {
         if (testCaseId == null) {
             throw new IllegalStateException("Cannot determine the TCK test case");
         }
-        Assumptions.assumeTrue(
-                configurator.isSupported(testCaseId), "Unsupported wagon test case: " + testCaseId);
+        Assumptions.assumeTrue(configurator.isSupported(testCaseId), "Unsupported wagon test case: " + testCaseId);
 
         return true;
     }
