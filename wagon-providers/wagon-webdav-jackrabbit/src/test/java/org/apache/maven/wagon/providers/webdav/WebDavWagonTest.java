@@ -18,11 +18,6 @@
  */
 package org.apache.maven.wagon.providers.webdav;
 
-import javax.servlet.ServletException;
-import javax.servlet.ServletRequest;
-import javax.servlet.ServletResponse;
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletRequestWrapper;
 import javax.servlet.http.HttpServletResponse;
 
 import java.io.File;
@@ -32,7 +27,6 @@ import java.nio.file.Files;
 import java.util.List;
 import java.util.Properties;
 
-import it.could.webdav.DAVServlet;
 import org.apache.hc.client5.http.classic.methods.HttpUriRequest;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpResponse;
 import org.apache.hc.core5.http.HttpException;
@@ -75,45 +69,9 @@ public class WebDavWagonTest extends HttpWagonTestCase {
 
     protected ServletContextHandler createContext(Server server, File repositoryDirectory) throws IOException {
         ServletContextHandler dav = new ServletContextHandler(ServletContextHandler.SESSIONS);
-        ServletHolder davServletHolder = new ServletHolder(new FileClosingDavServlet(repositoryDirectory));
-        davServletHolder.setInitParameter("rootPath", repositoryDirectory.getAbsolutePath());
-        davServletHolder.setInitParameter("xmlOnly", "false");
-        dav.addServlet(davServletHolder, "/*");
+        dav.setResourceBase(repositoryDirectory.getAbsolutePath());
+        dav.addServlet(new ServletHolder(new TestWebDavServlet(repositoryDirectory.toPath())), "/*");
         return dav;
-    }
-
-    /**
-     * Sends files itself, because the GET handler of {@link DAVServlet} never closes the file it reads. Windows cannot
-     * delete the repository while such a file is open.
-     */
-    private static final class FileClosingDavServlet extends DAVServlet {
-        private final File root;
-
-        FileClosingDavServlet(File root) {
-            this.root = root;
-        }
-
-        @Override
-        public void service(ServletRequest request, ServletResponse response) throws ServletException, IOException {
-            HttpServletRequest httpRequest = (HttpServletRequest) request;
-            File file = new File(root, httpRequest.getPathInfo());
-            if (!"GET".equals(httpRequest.getMethod()) || !file.isFile()) {
-                super.service(request, response);
-                return;
-            }
-            // HEAD sets the same status and headers as GET without opening the file.
-            super.service(
-                    new HttpServletRequestWrapper(httpRequest) {
-                        @Override
-                        public String getMethod() {
-                            return "HEAD";
-                        }
-                    },
-                    response);
-            if (((HttpServletResponse) response).getStatus() == HttpServletResponse.SC_OK) {
-                Files.copy(file.toPath(), response.getOutputStream());
-            }
-        }
     }
 
     protected long getExpectedLastModifiedOnGet(Repository repository, Resource resource) {
@@ -294,6 +252,9 @@ public class WebDavWagonTest extends HttpWagonTestCase {
             new File(getDavRepository(), dirName + "/" + dirnames[i]).mkdirs();
         }
 
+        // Exercise URI encoding and XML escaping independently of the client's upload encoding.
+        Files.createFile(getDavRepository().toPath().resolve(dirName).resolve("a & b#1.txt"));
+
         Wagon wagon = getWagon();
 
         wagon.connect(testRepository, getAuthInfo());
@@ -301,7 +262,8 @@ public class WebDavWagonTest extends HttpWagonTestCase {
         List<String> list = wagon.getFileList(dirName);
 
         assertNotNull(list, "file list should not be null.");
-        assertEquals(6, list.size(), "file list should contain 6 items");
+        assertEquals(7, list.size());
+        assertTrue(list.contains("a & b#1.txt"));
 
         for (int i = 0; i < filenames.length; i++) {
             assertTrue(list.contains(filenames[i]), "Filename '" + filenames[i] + "' should be in list.");
