@@ -506,3 +506,8 @@ of the API and providers. The sibling `jacoco.xml` contains the same counters.
 Individual `target/site/jacoco` reports only include tests run in that module.
 Use the aggregate for shared code exercised by downstream providers. The test
 fixtures and TCK are excluded from the aggregate denominator.
+
+For API mutation testing on JDK 21, run
+`mvn -f wagon-provider-api/pom.xml -Pmutation test-compile org.pitest:pitest-maven:mutationCoverage`.
+Open `wagon-provider-api/target/pit-reports/index.html`. This measures the API
+module's own tests. Provider suites are outside this mutation run.
