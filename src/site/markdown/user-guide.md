@@ -100,18 +100,38 @@ that provider for repositories and for `distributionManagement`:
 
 ### Programmatically
 
-Providers are Plexus components with role `org.apache.maven.wagon.Wagon` — the
-constant `Wagon.ROLE` — and role hint equal to the URL scheme. Each is declared with
-`instantiation-strategy="per-lookup"`, so every lookup gives you a fresh instance;
-a Wagon is not safe to share between concurrent sessions.
+Starting with Wagon 3.6.0, providers use JSR-330 `@Named` beans. Maven already
+enables Sisu index scanning. Embedders that only load Plexus XML descriptors
+must enable scanning of `META-INF/sisu/javax.inject.Named` and put the provider
+and its dependencies on the container classpath.
 
 ```java
-PlexusContainer container = new DefaultPlexusContainer();
-Wagon wagon = (Wagon) container.lookup(Wagon.ROLE, "http");
+ContainerConfiguration config = new DefaultContainerConfiguration();
+config.setClassPathScanning(PlexusConstants.SCANNING_INDEX);
+PlexusContainer container = new DefaultPlexusContainer(config);
+Wagon wagon = container.lookup(Wagon.class, "https");
 ```
 
-Put the provider artifact on the classpath and the component descriptor it carries in
-`META-INF/plexus/components.xml` is picked up automatically.
+Look up a fresh instance for each connection. A Wagon holds mutable session state.
+
+### Upgrading from 3.5.3
+
+- Wagon 3.6 requires Java 8 or later. Declare any direct use of Plexus Utils
+  in your own POM. Providers no longer declare it for you.
+- The SSH provider uses `com.github.mwiede:jsch`. Avoid mixing it with the original
+  `com.jcraft:jsch` in the same class loader. An explicitly configured private
+  key takes precedence over an agent, followed by automatic key discovery.
+  The OpenSSH agent at `SSH_AUTH_SOCK` needs Unix domain socket support.
+  On Java 8 through 15, supply a compatible socket implementation or configure
+  a private key explicitly. Java 16 and later provide native support.
+- The external SSH provider runs the executable directly. On Windows specify
+  the extension of a wrapper and do not rely on shell expansion of `%VAR%`.
+- FTPS now negotiates a private data channel by default
+  (`dataChannelProtection` set to `P`). Check that the server accepts
+  `PBSZ 0` and `PROT P` if login succeeds but transfers fail.
+- Repository-specific HTTP headers are scoped to the original scheme, host
+  and effective port. Check any configuration that relies on forwarding
+  custom headers to another origin after a redirect.
 
 ## The lifecycle
 

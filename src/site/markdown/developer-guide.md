@@ -140,88 +140,89 @@ hint `scp`, `ScpExternalCommandExecutor` under hint `scpexe`. Failures are repor
 ## Registering a provider
 
 A provider is a Plexus component with role `org.apache.maven.wagon.Wagon` and a
-role hint equal to the URL scheme it handles. There are two ways to declare it, and
-both are in use in this repository.
+role hint equal to the URL scheme it handles. Wagon uses JSR-330 annotations.
 
-### Javadoc tag (most providers)
+### Declaring a provider
 
-Put a `@plexus.component` tag in the class Javadoc:
+Annotate the class with JSR-330 `@Named`, using the role hint as the name:
 
 ```java
-/**
- * Wagon Provider for Local File System
- *
- * @plexus.component role="org.apache.maven.wagon.Wagon" role-hint="file" instantiation-strategy="per-lookup"
- */
+@Named("file")
 public class FileWagon extends StreamWagon {
 ```
 
-The tag is processed at build time by `plexus-component-metadata`, which generates
-`META-INF/plexus/components.xml` into the jar. Every provider module enables it:
+`sisu-maven-plugin` indexes the annotated classes into `META-INF/sisu/javax.inject.Named`
+at build time. The plugin is declared once in the root POM and its executions come from
+`maven-parent`, so a provider module needs nothing of its own.
 
-```xml
-<build>
-  <plugins>
-    <plugin>
-      <groupId>org.codehaus.plexus</groupId>
-      <artifactId>plexus-component-metadata</artifactId>
-    </plugin>
-  </plugins>
-</build>
+Do not add `@Singleton`. A Wagon holds connection state, so it must not be shared across
+sessions, and an unscoped JSR-330 bean is already created per lookup. Add `@Singleton`
+only for a component that genuinely is one, such as
+`LightweightHttpWagonAuthenticator`, which registers itself as the JVM-wide
+`java.net.Authenticator`.
+
+Sisu publishes a bean under every interface it implements, whereas the role in a Plexus
+descriptor named exactly one. Where a class implements more than the role it should be
+published under, pin it with `@Typed`:
+
+```java
+@Named("scp")
+@Typed(Wagon.class)
+public class ScpWagon extends AbstractJschWagon {
 ```
 
-The plugin version and its `generate-metadata` execution are pinned in
-`wagon-providers/pom.xml`. The same mechanism registers the non-`Wagon` components in
-`wagon-ssh-common` — `KnownHostsProvider` under hints `file`, `single` and `null`, and
-`InteractiveUserInfo`.
+`AbstractJschWagon` implements both `SshWagon` and `CommandExecutor`, so without
+`@Typed` every jsch Wagon would also register as a `CommandExecutor` — and
+`ScpCommandExecutor`, which extends `ScpWagon`, would collide with its own parent on
+the `scp` hint.
 
-Use `instantiation-strategy="per-lookup"`. A Wagon holds connection state, so a
-singleton would be shared across sessions.
+Collaborators are injected with `@Inject`, and `@Named` alongside it when a specific
+hint is wanted:
 
-### Hand-written descriptor
-
-When one implementation class serves several hints, it is simpler to write
-`src/main/resources/META-INF/plexus/components.xml` yourself. `wagon-http` does this
-to bind `HttpWagon` to both `http` and `https`:
-
-```xml
-<component-set>
-  <components>
-    <component>
-      <role>org.apache.maven.wagon.Wagon</role>
-      <role-hint>http</role-hint>
-      <implementation>org.apache.maven.wagon.providers.http.HttpWagon</implementation>
-      <instantiation-strategy>per-lookup</instantiation-strategy>
-    </component>
-    <component>
-      <role>org.apache.maven.wagon.Wagon</role>
-      <role-hint>https</role-hint>
-      <implementation>org.apache.maven.wagon.providers.http.HttpWagon</implementation>
-      <instantiation-strategy>per-lookup</instantiation-strategy>
-    </component>
-  </components>
-</component-set>
+```java
+@Inject
+@Named("file")
+private volatile KnownHostsProvider knownHostsProvider;
 ```
 
-`wagon-webdav-jackrabbit` does the same for `dav`, `davs`, `dav+http` and `dav+https`.
+The same mechanism registers the non-`Wagon` components in `wagon-ssh-common` —
+`KnownHostsProvider` under hints `file`, `single` and `null`, and `InteractiveUserInfo`.
+
+### Multiple schemes
+
+Each scheme has its own named class. For example, `HttpsWagon` extends
+`HttpWagon` and uses `@Named("https")`. The WebDAV provider does the same for
+`davs`, `dav+http` and `dav+https`. Include the generated Sisu index when
+packaging or shading providers.
 
 ### Configurable properties
 
-Fields tagged `@plexus.configuration` become settable from a `<configuration>` block
-— in a Maven build, the one inside `<server>` in `settings.xml`:
+A field with a setter is settable from a `<configuration>` block — in a Maven build,
+the one inside `<server>` in `settings.xml`. The element name is the field name, and the
+setter is what makes it reachable from outside:
 
 ```java
-/**
- * @plexus.configuration default-value="true"
- */
 private boolean passiveMode = true;
+
+public void setPassiveMode(boolean passiveMode) {
+    this.passiveMode = passiveMode;
+}
 ```
 
-The element name is the field name, and Plexus needs a matching setter to be
-reachable from outside. See the [HTTP Configuration guide](./http-configuration.html)
-for the largest example of this in the project.
+Give the field its default as an initialiser. Configuration is applied to the instance
+after it is created, by the wagon configurator in Maven Resolver, so a plain field
+initialiser is the default and no annotation is involved. See the
+[HTTP Configuration guide](https://maven.apache.org/guides/mini/guide-http-settings.html) for the largest example of this in
+the project.
 
 ## Testing with `wagon-provider-test`
+
+When upgrading a provider test suite from 3.5.3, use JUnit Jupiter and
+`@BeforeEach` instead of JUnit 3 naming conventions. `WagonTestCase` no longer
+extends `PlexusTestCase`. Move container customizations to
+`PlexusTestConfiguration`, and keep any override of `setUp()` public and
+call `super.setUp()` to initialize the transfer listener and checksum observer.
+
 
 `wagon-provider-test` contains abstract test cases that exercise a provider through
 the public API against a real endpoint that you set up. It is a `compile`-scope
