@@ -324,7 +324,7 @@ public abstract class AbstractWagon implements Wagon {
     protected void getTransfer(
             Resource resource, OutputStream output, InputStream input, boolean closeInput, long maxSize)
             throws TransferFailedException {
-        try {
+        try (InputStream ownedInput = closeInput ? input : null) {
             transfer(resource, input, output, TransferEvent.REQUEST_GET, maxSize);
 
             finishGetTransfer(resource, input, output);
@@ -335,15 +335,6 @@ public abstract class AbstractWagon implements Wagon {
 
             throw new TransferFailedException(msg, e);
         } finally {
-            if (closeInput) {
-                if (input != null) {
-                    try {
-                        input.close();
-                    } catch (IOException ignore) {
-                    }
-                }
-            }
-
             cleanupGetTransfer(resource);
         }
     }
