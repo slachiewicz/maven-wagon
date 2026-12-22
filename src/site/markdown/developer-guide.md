@@ -140,10 +140,9 @@ hint `scp`, `ScpExternalCommandExecutor` under hint `scpexe`. Failures are repor
 ## Registering a provider
 
 A provider is a Plexus component with role `org.apache.maven.wagon.Wagon` and a
-role hint equal to the URL scheme it handles. There are two ways to declare it, and
-both are in use in this repository.
+role hint equal to the URL scheme it handles. Wagon uses JSR-330 annotations.
 
-### Annotation (most providers)
+### Declaring a provider
 
 Annotate the class with JSR-330 `@Named`, using the role hint as the name:
 
@@ -189,32 +188,12 @@ private volatile KnownHostsProvider knownHostsProvider;
 The same mechanism registers the non-`Wagon` components in `wagon-ssh-common` —
 `KnownHostsProvider` under hints `file`, `single` and `null`, and `InteractiveUserInfo`.
 
-### Hand-written descriptor
+### Multiple schemes
 
-When one implementation class serves several hints, it is simpler to write
-`src/main/resources/META-INF/plexus/components.xml` yourself. `wagon-http` does this
-to bind `HttpWagon` to both `http` and `https`:
-
-```xml
-<component-set>
-  <components>
-    <component>
-      <role>org.apache.maven.wagon.Wagon</role>
-      <role-hint>http</role-hint>
-      <implementation>org.apache.maven.wagon.providers.http.HttpWagon</implementation>
-      <instantiation-strategy>per-lookup</instantiation-strategy>
-    </component>
-    <component>
-      <role>org.apache.maven.wagon.Wagon</role>
-      <role-hint>https</role-hint>
-      <implementation>org.apache.maven.wagon.providers.http.HttpWagon</implementation>
-      <instantiation-strategy>per-lookup</instantiation-strategy>
-    </component>
-  </components>
-</component-set>
-```
-
-`wagon-webdav-jackrabbit` does the same for `dav`, `davs`, `dav+http` and `dav+https`.
+Each scheme has its own named class. For example, `HttpsWagon` extends
+`HttpWagon` and uses `@Named("https")`. The WebDAV provider does the same for
+`davs`, `dav+http` and `dav+https`. Include the generated Sisu index when
+packaging or shading providers.
 
 ### Configurable properties
 
@@ -237,6 +216,13 @@ initialiser is the default and no annotation is involved. See the
 the project.
 
 ## Testing with `wagon-provider-test`
+
+When upgrading a provider test suite from 3.5.3, use JUnit Jupiter and
+`@BeforeEach` instead of JUnit 3 naming conventions. `WagonTestCase` no longer
+extends `PlexusTestCase`. Move container customizations to
+`PlexusTestConfiguration`, and keep any override of `setUp()` public and
+call `super.setUp()` to initialize the transfer listener and checksum observer.
+
 
 `wagon-provider-test` contains abstract test cases that exercise a provider through
 the public API against a real endpoint that you set up. It is a `compile`-scope
