@@ -40,6 +40,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.zip.DeflaterOutputStream;
 import java.util.zip.GZIPOutputStream;
@@ -1148,11 +1150,6 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
     }
 
     private void runTestProxiedRequest(ProxyInfo proxyInfo, TestHeaderHandler handler) throws Exception {
-        // what an UGLY hack!
-        // but apparently jetty needs some time to free up resources
-        // <5s: broken test :(
-        Thread.sleep(5001L);
-
         Server proxyServer = new Server();
         ServerConnector serverConnector =
                 new ServerConnector(proxyServer, new HttpConnectionFactory(new HttpConfiguration()));
@@ -1165,10 +1162,6 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
 
         System.out.println("start proxy on host/port " + proxyInfo.getHost() + "/" + proxyInfo.getPort()
                 + " with non proxyHosts " + proxyInfo.getNonProxyHosts());
-
-        while (!proxyServer.isRunning() || !proxyServer.isStarted()) {
-            Thread.sleep(10);
-        }
 
         try {
             StreamingWagon wagon = (StreamingWagon) getWagon();
@@ -1192,16 +1185,12 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
             }
         } finally {
             proxyServer.stop();
+            proxyServer.destroy();
         }
     }
 
     private void runTestProxiedRequestWithProvider(ProxyInfoProvider proxyInfoProvider, TestHeaderHandler handler)
             throws Exception {
-        // what an UGLY hack!
-        // but apparently jetty needs some time to free up resources
-        // <5s: broken test :(
-        Thread.sleep(5001L);
-
         Server proxyServer = new Server();
         ServerConnector serverConnector =
                 new ServerConnector(proxyServer, new HttpConnectionFactory(new HttpConfiguration()));
@@ -1217,10 +1206,6 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
                 + proxyInfoProvider.getProxyInfo(null).getHost() + "/"
                 + proxyInfoProvider.getProxyInfo(null).getPort() + " with non proxyHosts "
                 + proxyInfoProvider.getProxyInfo(null).getNonProxyHosts());
-
-        while (!proxyServer.isRunning() || !proxyServer.isStarted()) {
-            Thread.sleep(10);
-        }
 
         try {
             StreamingWagon wagon = (StreamingWagon) getWagon();
@@ -1244,6 +1229,7 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
             }
         } finally {
             proxyServer.stop();
+            proxyServer.destroy();
         }
     }
 
@@ -1312,15 +1298,8 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
 
             assertEquals("top secret", new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8));
 
-            /*
-             * We need to wait a bit for all Jetty workers/threads to complete their work. Otherwise,
-             * we may suffer from race conditions where handlerRequestResponses list is not completely
-             * populated and its premature iteration in testPreemptiveAuthenticationGet will lead to
-             * a test failure.
-             */
-            Thread.sleep(2000L);
-
             TestSecurityHandler securityHandler = server.getChildHandlerByClass(TestSecurityHandler.class);
+            assertTrue(securityHandler.success.await(5, TimeUnit.SECONDS), "Jetty did not record the successful GET");
             testPreemptiveAuthenticationGet(securityHandler, supportPreemptiveAuthenticationGet());
 
         } finally {
@@ -1361,15 +1340,8 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
 
             assertEquals("top secret", out.toString("US-ASCII"));
 
-            /*
-             * We need to wait a bit for all Jetty workers/threads to complete their work. Otherwise,
-             * we may suffer from race conditions where handlerRequestResponses list is not completely
-             * populated and its premature iteration in testPreemptiveAuthenticationGet will lead to
-             * a test failure.
-             */
-            Thread.sleep(2000L);
-
             TestSecurityHandler securityHandler = server.getChildHandlerByClass(TestSecurityHandler.class);
+            assertTrue(securityHandler.success.await(5, TimeUnit.SECONDS), "Jetty did not record the successful GET");
             testPreemptiveAuthenticationGet(securityHandler, supportPreemptiveAuthenticationGet());
         } finally {
             server.stop();
@@ -1983,17 +1955,22 @@ public abstract class HttpWagonTestCase extends StreamingWagonTestCase {
      */
     @SuppressWarnings("checkstyle:visibilitymodifier")
     public static class TestSecurityHandler extends ConstraintSecurityHandler {
+        private final CountDownLatch success = new CountDownLatch(1);
 
         public List<HandlerRequestResponse> handlerRequestResponses = new ArrayList<>();
 
         @Override
-        public void handle(String target, Request baseRequest, HttpServletRequest request, HttpServletResponse response)
+        public synchronized void handle(
+                String target, Request baseRequest, HttpServletRequest request, HttpServletResponse response)
                 throws IOException, ServletException {
             String method = request.getMethod();
             super.handle(target, baseRequest, request, response);
 
             handlerRequestResponses.add(
                     new HandlerRequestResponse(method, ((Response) response).getStatus(), request.getRequestURI()));
+            if (response.getStatus() == HttpServletResponse.SC_OK) {
+                success.countDown();
+            }
         }
     }
 
