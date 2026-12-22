@@ -452,6 +452,24 @@ ephemeral port.
 
 There is no `run-its` profile in this repository, despite what `README.md` says.
 
+### Optional WebDAV interoperability check
+
+The WebDAV tests use Jetty for GET and HEAD and the shared HTTP handler for PUT.
+The test servlet implements MKCOL and depth 0 and 1 PROPFIND.
+
+To check the client independently, start a local WebDAV server on the loopback
+interface with an anonymous, read-only collection named `fixture`. Add a file named
+`hello world.txt` containing `hello` and leave `missing.txt` absent. For a server on
+port 8080, run this from the repository root.
+
+```sh
+mvn -pl wagon-providers/wagon-webdav-jackrabbit -am test \
+    -Dtest=WebDavInteropTest -Dsurefire.failIfNoSpecifiedTests=false \
+    -Dwagon.webdav.testPort=8080
+```
+
+The check only lists and reads resources. It is skipped unless the port is specified.
+
 ## Building the site
 
 ```
