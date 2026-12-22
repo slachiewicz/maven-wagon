@@ -293,6 +293,8 @@ under the License.
           <configuration>
             <forkedProcessTimeoutInSeconds>800</forkedProcessTimeoutInSeconds>
             <systemPropertyVariables>
+              <!-- Exercise HTTP 429 retries with a short, nonzero delay in test JVMs only. -->
+              <maven.wagon.httpconnectionManager.backoffSeconds>1</maven.wagon.httpconnectionManager.backoffSeconds>
               <java.io.tmpdir>${project.build.directory}</java.io.tmpdir>
             </systemPropertyVariables>
           </configuration>
