@@ -1,0 +1,107 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#       http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+name: Wagon coverage
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [master, wagon-3.x, "wagon-*-test-coverage"]
+  pull_request:
+    paths:
+      - '**/*.java'
+      - '**/pom.xml'
+      - '**/src/test/**'
+      - '.github/workflows/coverage.yml'
+  schedule:
+    - cron: "23 4 * * 1"
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Install Subversion
+        run: sudo apt-get update && sudo apt-get install -y subversion
+      - name: Verify providers and aggregate coverage
+        run: mvn -B -ntp -T 2 -Pcoverage -Dssh-tests -Dssh-embedded=true clean verify
+      - name: Retrieve coverage for the exact PR base when available
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          run_id=$(gh run list --workflow coverage.yml --event push --commit "$BASE_SHA" --status success --json databaseId --jq '.[0].databaseId // empty')
+          if [ -n "$run_id" ]; then
+            gh run download "$run_id" -n coverage-xml -D "$RUNNER_TEMP/base" || echo "Base report unavailable"
+          fi
+      - name: Summarize coverage
+        run: |
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import os
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+
+          def metrics(report):
+              result = {}
+              for c in report.findall("counter"):
+                  covered = int(c.get("covered"))
+                  total = covered + int(c.get("missed"))
+                  if total:
+                      result[c.get("type")] = 100 * covered / total
+              return result
+
+          report = ET.parse("wagon-coverage/target/site/jacoco-aggregate/jacoco.xml")
+          base = Path(os.environ["RUNNER_TEMP"]) / "base/jacoco.xml"
+          previous = metrics(ET.parse(base)) if base.exists() else {}
+          print("| Metric | Coverage | Change (pp) |")
+          print("| --- | ---: | ---: |")
+          for key in ("LINE", "BRANCH", "METHOD"):
+              value = metrics(report)[key]
+              delta = f"{value - previous[key]:+.2f}" if key in previous else "n/a"
+              print(f"| {key} | {value:.2f}% | {delta} |")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coverage-xml
+          path: wagon-coverage/target/site/jacoco-aggregate/jacoco.xml
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coverage-reports
+          path: '**/target/site/jacoco*/'
+          if-no-files-found: error
+      - name: Mutate the provider API
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: mvn -B -ntp -f wagon-provider-api/pom.xml -Pmutation test-compile org.pitest:pitest-maven:mutationCoverage
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        with:
+          name: provider-api-mutations
+          path: wagon-provider-api/target/pit-reports/
+          if-no-files-found: error
