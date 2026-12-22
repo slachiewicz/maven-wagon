@@ -411,8 +411,8 @@ classpath resource holding the per-use-case configuration, whose root element is
 It lives in its own resource rather than inline in the descriptor because the Plexus
 shim cannot inject a nested XML tree into a component. Each child of `<useCaseConfigs>`
 is named
-after a test method. An `<unsupported/>` child makes the TCK log the skip and let the
-test pass; any other content is applied to the wagon instance as Plexus component
+after a test method. JUnit reports cases marked `<unsupported/>` as skipped. Other content is applied
+to the wagon instance as Plexus component
 configuration before the test runs, which is how you turn on a provider-specific
 option for one test case. The test method name is discovered by walking the stack, so
 the element name must match the method name exactly.

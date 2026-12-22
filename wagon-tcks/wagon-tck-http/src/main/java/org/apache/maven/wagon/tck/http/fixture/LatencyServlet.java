@@ -91,6 +91,7 @@ public class LatencyServlet extends HttpServlet {
                         + ". Elapsed time so far: " + ((System.currentTimeMillis() - start) / 1000) + " seconds");
 
                 out.write(buf, 0, read);
+                out.flush();
 
                 total += read;
             }
