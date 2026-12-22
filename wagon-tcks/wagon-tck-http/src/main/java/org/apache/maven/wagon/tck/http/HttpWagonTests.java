@@ -39,6 +39,7 @@ import org.codehaus.plexus.component.configurator.ComponentConfigurationExceptio
 import org.codehaus.plexus.component.repository.exception.ComponentLifecycleException;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.slf4j.Logger;
@@ -170,10 +171,11 @@ public abstract class HttpWagonTests {
             }
         }
 
-        if (testCaseId == null || !configurator.isSupported(testCaseId)) {
-            logger.error("Cannot run test: " + testCaseId + ". Wagon under test does not support this test case.");
-            return false;
+        if (testCaseId == null) {
+            throw new IllegalStateException("Cannot determine the TCK test case");
         }
+        Assumptions.assumeTrue(
+                configurator.isSupported(testCaseId), "Unsupported wagon test case: " + testCaseId);
 
         return true;
     }
@@ -197,11 +199,11 @@ public abstract class HttpWagonTests {
             }
         }
 
-        if (testCaseId == null || !configurator.configureWagonForTest(wagon, testCaseId)) {
-            logger.error("Cannot run test: " + testCaseId + ". Wagon under test does not support this test case.");
-
-            return false;
+        if (testCaseId == null) {
+            throw new IllegalStateException("Cannot determine the TCK test case");
         }
+        Assumptions.assumeTrue(
+                configurator.configureWagonForTest(wagon, testCaseId), "Unsupported wagon test case: " + testCaseId);
 
         try {
             serverFixture.start();

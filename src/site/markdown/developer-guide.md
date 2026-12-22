@@ -386,8 +386,8 @@ and in `src/test/resources/META-INF/plexus/components.xml`:
 ```
 
 `<wagonHint>` is the role hint to look up. Each child of `<useCaseConfigs>` is named
-after a test method. An `<unsupported/>` child makes the TCK log the skip and let the
-test pass; any other content is applied to the wagon instance as Plexus component
+after a test method. JUnit reports cases marked `<unsupported/>` as skipped. Other content is applied
+to the wagon instance as Plexus component
 configuration before the test runs, which is how you turn on a provider-specific
 option for one test case. The test method name is discovered by walking the stack, so
 the element name must match the method name exactly.

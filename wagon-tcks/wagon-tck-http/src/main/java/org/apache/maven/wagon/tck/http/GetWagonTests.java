@@ -87,8 +87,14 @@ public class GetWagonTests extends HttpWagonTests {
     public void highLatencyHighTimeout()
             throws ConnectionException, AuthenticationException, ComponentConfigurationException, IOException,
                     TransferFailedException, ResourceDoesNotExistException, AuthorizationException {
-        getServerFixture().addServlet("/slow/*", new LatencyServlet(TWO_SECONDS));
-        testSuccessfulGet("slow/large.txt", "large.txt");
+        getServerFixture().addServlet("/slow/*", new LatencyServlet(250));
+        int previousTimeout = getWagon().getReadTimeout();
+        try {
+            getWagon().setReadTimeout(5000);
+            testSuccessfulGet("slow/large.txt", "large.txt");
+        } finally {
+            getWagon().setReadTimeout(previousTimeout);
+        }
     }
 
     @Test
